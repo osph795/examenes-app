@@ -4264,6 +4264,34 @@ function empaquetarPreguntaV3(p) {
   };
 }
 
+// V19: comprueba de nuevo el banco antes de mostrar «sin preguntas».
+// Distingue ausencia real de contenido, filtros de fuente y lecturas antiguas.
+async function filtrarPreguntasConRecargaV19(temas, fuentes, preguntasIniciales) {
+  const filtrar = lista => lista.filter(p => temas.includes(p.tema) && fuentes.includes(p.fuente));
+  let preguntas = Array.isArray(preguntasIniciales) ? preguntasIniciales : [];
+  let filtradas = filtrar(preguntas);
+  if (filtradas.length) return filtradas;
+
+  // En bancos con sesión, no aceptar una respuesta vacía procedente de una lectura
+  // anterior: solicitar al servidor otra vez sin alterar ninguna pregunta.
+  if (bancoConSesionV14()) {
+    reiniciarLecturasSesionV17();
+    if (asignaturaActual?.scriptUrl) delete _cachePreguntasPorAsig[asignaturaActual.scriptUrl];
+    preguntas = await cargarPreguntas();
+    filtradas = filtrar(preguntas);
+    if (filtradas.length) return filtradas;
+  }
+  const enTemas = preguntas.filter(p => temas.includes(p.tema));
+  const porFuente = {};
+  for (const p of enTemas) porFuente[p.fuente] = (porFuente[p.fuente] || 0) + 1;
+  const disponibles = Object.entries(porFuente).sort((a,b)=>a[0].localeCompare(b[0]))
+    .map(([fuente,numero])=>fuente+': '+numero).join(', ') || 'ninguna';
+  throw new Error('No hay preguntas para esta combinación. Temas: '+temas.join(', ')+
+    '. Fuentes elegidas: '+fuentes.join(', ')+'. En estos temas, el banco devuelve: '+
+    disponibles+'. Total de preguntas accesibles: '+preguntas.length+
+    '. Si esperabas UCM o WUOLAH y no figuran, comprueba los permisos efectivos del banco y su despliegue.');
+}
+
 async function generarExamen() {
   const alumnoId = document.getElementById('examen-alumno').value;
   const numPreguntas = parseInt(document.getElementById('num-preguntas').value);
@@ -4284,8 +4312,7 @@ async function generarExamen() {
     ]);
     const fuentesSeleccionadas = [...document.querySelectorAll('#fuentes-grid .tema-check.selected')].map(el => el.dataset.fuente);
     if (!fuentesSeleccionadas.length) throw new Error('Selecciona al menos una fuente de preguntas.');
-    const filtradas = preguntas.filter(p => temasSeleccionados.includes(p.tema) && fuentesSeleccionadas.includes(p.fuente));
-    if (!filtradas.length) throw new Error('No hay preguntas para los temas y fuentes seleccionados.');
+    const filtradas = await filtrarPreguntasConRecargaV19(temasSeleccionados, fuentesSeleccionadas, preguntas);
     btn.textContent = 'Calculando priorización...';
     let seleccionadas = aplicarPriorizacion(filtradas, pesos, Math.min(numPreguntas, filtradas.length), document.getElementById('prof-modo-repaso').value);
     validarSeleccionRepasosV15(seleccionadas);
@@ -4326,8 +4353,7 @@ async function generarExamenAlumno() {
     const acceso = alumnoAccesoActual || {};
     const permitidas = (acceso.fuentes || '').split(',').map(s => s.trim()).filter(Boolean);
     const fuentesFinales = permitidas.length ? fuentesSeleccionadas.filter(f => permitidas.includes(f)) : fuentesSeleccionadas;
-    const filtradas = preguntas.filter(p => temasSeleccionados.includes(p.tema) && fuentesFinales.includes(p.fuente));
-    if (!filtradas.length) throw new Error('No hay preguntas para los temas y fuentes seleccionados.');
+    const filtradas = await filtrarPreguntasConRecargaV19(temasSeleccionados, fuentesFinales, preguntas);
     let seleccionadas = aplicarPriorizacion(filtradas, pesos, Math.min(numPreguntas, filtradas.length), document.getElementById('alumno-modo-repaso').value);
     validarSeleccionRepasosV15(seleccionadas);
     seleccionadas = seleccionadas.slice().sort(() => Math.random() - 0.5);
