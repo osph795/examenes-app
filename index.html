@@ -2312,6 +2312,24 @@ async function cargarResumenTemasV11() {
   }
 }
 
+// V21: etiquetas de asignatura; no cambia el ID usado para exámenes ni repaso.
+function nombreTemaVisibleFarmacologiaV21(temaId, temaNombre) {
+  const nombre = String(temaNombre || temaId || '').trim();
+  if (asignaturaActual?.nombre !== 'Farmacología Clínica UCM') return nombre;
+  const match = /^([TS])0*(\d+)$/i.exec(String(temaId || '').trim());
+  if (!match) return nombre;
+  const prefijo = match[1].toUpperCase() + Number(match[2]);
+  if (new RegExp('^' + prefijo + '\\s*[.\\-–:]\\s*', 'i').test(nombre)) return nombre;
+  return prefijo + '. ' + nombre;
+}
+function compararTemasFarmacologiaV21(a, b) {
+  const m1=/^([TS])0*(\d+)$/i.exec(String(a || ''));
+  const m2=/^([TS])0*(\d+)$/i.exec(String(b || ''));
+  if (!m1 || !m2) return String(a).localeCompare(String(b), 'es', {numeric:true});
+  if (m1[1].toUpperCase()!==m2[1].toUpperCase()) return m1[1].toUpperCase()==='T' ? -1 : 1;
+  return Number(m1[2])-Number(m2[2]);
+}
+
 async function initTemasGrid() {
   const origen = asignaturaActual?.scriptUrl;
   const contenedor = document.getElementById('temas-grid-examen');
@@ -2319,14 +2337,11 @@ async function initTemasGrid() {
   try {
     const preguntas = await cargarResumenTemasV11();
     if (asignaturaActual?.scriptUrl !== origen) return;
-    const temas = [...new Set(preguntas.map(p => p.tema))].sort((a,b) => {
-      const na = parseInt(a.replace('T','')); const nb = parseInt(b.replace('T',''));
-      return na - nb;
-    });
+    const temas = [...new Set(preguntas.map(p => p.tema))].sort(compararTemasFarmacologiaV21);
     const grid = document.getElementById('temas-grid-examen');
     grid.innerHTML = '';
     temas.forEach(t => {
-      const nombre = preguntas.find(p => p.tema === t)?.tema_nombre || t;
+      const nombre = nombreTemaVisibleFarmacologiaV21(t, preguntas.find(p => p.tema === t)?.tema_nombre || t);
       const div = document.createElement('div');
       div.className = 'tema-check';
       div.dataset.tema = t;
@@ -2987,13 +3002,11 @@ async function initAlumnoTemasGrid() {
       : preguntas;
 
     // TEMAS disponibles en las preguntas visibles
-    const temas = [...new Set(pregsVisibles.map(p => p.tema))].sort((a,b) => {
-      return parseInt(a.replace('T','')) - parseInt(b.replace('T',''));
-    });
+    const temas = [...new Set(pregsVisibles.map(p => p.tema))].sort(compararTemasFarmacologiaV21);
     const grid = document.getElementById('alumno-temas-grid');
     grid.innerHTML = '';
     temas.forEach(t => {
-      const nombre = pregsVisibles.find(p => p.tema === t)?.tema_nombre || t;
+      const nombre = nombreTemaVisibleFarmacologiaV21(t, pregsVisibles.find(p => p.tema === t)?.tema_nombre || t);
       const div = document.createElement('div');
       div.className = 'tema-check';
       div.dataset.tema = t;
