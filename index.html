@@ -4292,6 +4292,50 @@ async function filtrarPreguntasConRecargaV19(temas, fuentes, preguntasIniciales)
     '. Si esperabas UCM o WUOLAH y no figuran, comprueba los permisos efectivos del banco y su despliegue.');
 }
 
+// V20: recorrer el banco antes de repetir preguntas en este dispositivo.
+function claveRotacionExamenV20(alumnoId) {
+  return 'rotacion_preguntas_v20_' + JSON.stringify([MAESTRO_URL,asignaturaActual?.scriptUrl||'',String(alumnoId||'')]);
+}
+function historialRotacionExamenV20(alumnoId) {
+  try {
+    const ids=JSON.parse(localStorage.getItem(claveRotacionExamenV20(alumnoId))||'[]');
+    return Array.isArray(ids)?ids.filter(x=>typeof x==='string').slice(-4000):[];
+  } catch(e) { return []; }
+}
+function seleccionarExamenRotativoV20(preguntas,pesos,numero,modo,alumnoId) {
+  if(pesos?.srs) return aplicarPriorizacion(preguntas,pesos,numero,modo); // MIR intacto
+  const unicas=[...new Map(preguntas.map(p=>[String(p.id),p])).values()];
+  const limite=Math.min(Math.max(0,numero),unicas.length);
+  const usados=historialRotacionExamenV20(alumnoId);
+  const posicion=new Map(usados.map((id,i)=>[id,i]));
+  const nuevas=unicas.filter(p=>!posicion.has(String(p.id)));
+  const vistas=unicas.filter(p=>posicion.has(String(p.id)));
+  const peso=p=>{
+    const nivel=pesos?.[p.tema+'|||'+p.concepto]?.nivel;
+    return nivel==='alto'?2.5:nivel==='bajo'?0.6:1;
+  };
+  // Muestreo ponderado aleatorio sin reposición (no usar sort con comparador aleatorio).
+  const sorteo=lista=>lista.map(p=>({p,clave:-Math.log(Math.max(Number.EPSILON,Math.random()))/peso(p)}))
+    .sort((a,b)=>a.clave-b.clave).map(x=>x.p);
+  const elegidas=sorteo(nuevas).slice(0,limite);
+  if(elegidas.length<limite) {
+    // Solo repetir tras agotar las preguntas no usadas para estos filtros.
+    const antiguas=vistas.map(p=>({p,orden:posicion.get(String(p.id))}))
+      .sort((a,b)=>a.orden-b.orden).map(x=>x.p);
+    elegidas.push(...antiguas.slice(0,limite-elegidas.length));
+  }
+  return barajarV15(elegidas);
+}
+function registrarExamenRotativoV20(alumnoId,preguntas,pesos) {
+  if(pesos?.srs)return;
+  try {
+    const ids=preguntas.map(p=>String(p.id)).filter(Boolean);
+    const conjunto=new Set(ids);
+    const anteriores=historialRotacionExamenV20(alumnoId).filter(x=>!conjunto.has(x));
+    localStorage.setItem(claveRotacionExamenV20(alumnoId),JSON.stringify([...anteriores,...ids].slice(-4000)));
+  } catch(e) { console.warn('Historial de rotación no disponible',e); }
+}
+
 async function generarExamen() {
   const alumnoId = document.getElementById('examen-alumno').value;
   const numPreguntas = parseInt(document.getElementById('num-preguntas').value);
@@ -4314,13 +4358,14 @@ async function generarExamen() {
     if (!fuentesSeleccionadas.length) throw new Error('Selecciona al menos una fuente de preguntas.');
     const filtradas = await filtrarPreguntasConRecargaV19(temasSeleccionados, fuentesSeleccionadas, preguntas);
     btn.textContent = 'Calculando priorización...';
-    let seleccionadas = aplicarPriorizacion(filtradas, pesos, Math.min(numPreguntas, filtradas.length), document.getElementById('prof-modo-repaso').value);
+    let seleccionadas = seleccionarExamenRotativoV20(filtradas, pesos, Math.min(numPreguntas, filtradas.length), document.getElementById('prof-modo-repaso').value, alumnoId);
     validarSeleccionRepasosV15(seleccionadas);
-    if (cfg.mezclar_preguntas === 'SI') seleccionadas = seleccionadas.slice().sort(() => Math.random() - 0.5);
+    if (cfg.mezclar_preguntas === 'SI') seleccionadas = barajarV15(seleccionadas);
     const codigo = generarCodigo();
     const fecha = new Date().toISOString();
     btn.textContent = 'Guardando actividad...';
     await guardarActividadV18({codigo,fecha,alumno_id:alumnoId,alumna:alumno.nombre,temas:temasSeleccionados.join(','),num_preguntas:seleccionadas.length,...cfg},seleccionadas,btn);
+    registrarExamenRotativoV20(alumnoId,seleccionadas,pesos);
     const enlace = BASE_URL + '?examen=' + codigo + '&su=' + encodeURIComponent(asignaturaActual.scriptUrl);
     document.getElementById('enlace-generado').value = enlace;
     const nombreTipo = {PRACTICA:'Práctica guiada',SIMULACRO:'Simulacro',EXAMEN:'Examen'}[cfg.tipo_actividad];
@@ -4354,9 +4399,9 @@ async function generarExamenAlumno() {
     const permitidas = (acceso.fuentes || '').split(',').map(s => s.trim()).filter(Boolean);
     const fuentesFinales = permitidas.length ? fuentesSeleccionadas.filter(f => permitidas.includes(f)) : fuentesSeleccionadas;
     const filtradas = await filtrarPreguntasConRecargaV19(temasSeleccionados, fuentesFinales, preguntas);
-    let seleccionadas = aplicarPriorizacion(filtradas, pesos, Math.min(numPreguntas, filtradas.length), document.getElementById('alumno-modo-repaso').value);
+    let seleccionadas = seleccionarExamenRotativoV20(filtradas, pesos, Math.min(numPreguntas, filtradas.length), document.getElementById('alumno-modo-repaso').value, a.alumno_id);
     validarSeleccionRepasosV15(seleccionadas);
-    seleccionadas = seleccionadas.slice().sort(() => Math.random() - 0.5);
+    seleccionadas = barajarV15(seleccionadas);
     const codigo = generarCodigo();
     const cfg = {
       tipo_actividad: tipoActividadAlumnoV3,
@@ -4368,6 +4413,7 @@ async function generarExamenAlumno() {
       sistema_penalizacion: tipoActividadAlumnoV3 === 'PRACTICA' ? 'SIN_PENALIZACION' : 'ADAPTADA_OPCIONES'
     };
     const actividadConfirmada=await guardarActividadV18({codigo,fecha:new Date().toISOString(),alumno_id:a.alumno_id,alumna:a.nombre,temas:temasSeleccionados.join(','),num_preguntas:seleccionadas.length,...cfg},seleccionadas,btn,true);
+    registrarExamenRotativoV20(a.alumno_id,seleccionadas,pesos);
     btn.disabled=false; btn.textContent='Empezar actividad';
     await iniciarExamen(codigo, {config:cfg, preguntas:seleccionadas, actividadConfirmada});
   } catch(e) {
