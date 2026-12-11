@@ -136,6 +136,12 @@
       "sheetId": "1aRVlWZ8AboZU40QDYeJ73d27dOAhUf_9KQJQZMP6Xqg",
       "scriptUrl": "https://script.google.com/macros/s/AKfycbzWqnU97stimkvFH5NgcnQi-TjSWDuA0uILpO9NRmB1QNI8RXupGm8osZXB_2_m26cG/exec",
       "seguridad": "sesion-v14"
+    },
+    {
+      "nombre": "Otorrinolaringología",
+      "sheetId": "1MUBZBF-j93nXA3FX2wcTblwf0cpKeufVFeMqADGF494",
+      "scriptUrl": "https://script.google.com/macros/s/AKfycbwMjiuVSPRHpnJi6nr_EO5II9LLPddR-GRwdJxqcfWiueZkPsuDBssd6TrBi7uwvbMyuA/exec",
+      "seguridad": "sesion-v14"
     }
   ]
 }
